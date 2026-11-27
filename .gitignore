@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.pyc
+# Unity runtime (tools/stage_unity_runtime.sh) and everything the build scripts produce
+/vendor/
+/build/
+# helpers compiled from the .swift / .cpp sources next to them
+/tools/smolv_decode
+/tools/winall
+/tools/winid
+/tools/screenlock
