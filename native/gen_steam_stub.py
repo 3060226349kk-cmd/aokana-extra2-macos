@@ -3,7 +3,8 @@
 import sys, dnfile
 pe = dnfile.dnPE(sys.argv[1]); md = pe.net.mdtables
 names = sorted({str(r.ImportName) for r in md.ImplMap
-                if r.ImportScope and r.ImportScope.row and str(r.ImportScope.row.Name) == "steam_api"})
+                if r.ImportScope and r.ImportScope.row
+                and str(r.ImportScope.row.Name) in ("steam_api", "sdkencryptedappticket")})
 ONE = {"SteamAPI_Init", "SteamAPI_InitSafe", "SteamAPI_GetHSteamPipe", "SteamAPI_GetHSteamUser",
        "SteamAPI_IsSteamRunning", "SteamGameServer_Init"}
 ZERO = {"SteamAPI_RestartAppIfNecessary"}

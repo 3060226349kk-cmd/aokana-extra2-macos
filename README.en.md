@@ -57,7 +57,7 @@ tools/stage_unity_runtime.sh           # 3. copy the macOS player runtime from t
 ```
 
 - For step 1 you can also install the same version through Unity Hub; it ends up in the same place.
-- Step 5 runs `native/build_deps.sh` (static builds of libopus 1.3.1 and friends) and `native/build_native.sh` (launcher, `libaokana.dylib`, Steam stub, bootstrap assembly) when needed.
+- Step 5 rebuilds the native and managed port components (`native/build_deps.sh` for static libopus 1.3.1/libwebp, `native/build_native.sh` for the launcher, `libaokana.dylib`, Steam stub, and `AokanaMac.dll`), patches the font bundle with Metal shaders via `tools/patch_font.py`, strictly verifies codesigning in a temp staging folder, and atomically installs (moving any existing bundle to `~/.Trash`).
 - Move the resulting `.app` to Applications or `~/Applications`. Once the shaders are compiled you can uninstall the editor and Unity Hub: step 5 only uses what is in `vendor/` and `build/`.
 - To compile the shaders again, delete `build/shaderproj` and run step 4.
 
@@ -65,21 +65,23 @@ tools/stage_unity_runtime.sh           # 3. copy the macOS player runtime from t
 
 ## Running
 
-- On first launch, if the game is not in the default location (`~/Projects/Aokana EXTRA2`), a dialog asks you to pick the game folder. The choice is remembered.
-- Saves, settings and logs: `~/Library/Application Support/AokanaEXTRA2/` (`SaveData/`, `Logs/Player.log`). Saves start fresh; Windows saves are not imported.
-- The 显示 (Display) menu has full-screen toggling (⌃⌘F) and 限 60 帧（省电）, a 60 fps cap that is on by default on high-refresh-rate screens.
-- The internal resolution goes up to 2560×1440, as in the original. Menus are in Simplified Chinese.
+- On first launch, if the game is not in the default location (`~/Projects/Gal/Aokana-EXTRA2/game`), a dialog asks you to pick the game folder. The choice is remembered, and archive readability (`R_OK`) is checked before mounting.
+- Saves, settings, automatic backups, and logs: `~/Library/Application Support/AokanaEXTRA2/` (`SaveData/`, `Backups/`, `Logs/Player.log`). All save writes go through POSIX atomic writes (tmp → `fsync` → rename), corrupted/truncated `.dat` files are quarantined into `Backups/`, and auto-backups rotate up to 20 archives.
+- Menus (Simplified Chinese):
+  - **编辑 (Edit)**: Cut/Copy/Paste/Select All bridged to both AppKit panels and Unity `TMP_InputField` (`⌘V` paste).
+  - **显示 (Display)**: single full-screen toggle (`⌃⌘F`, notch-safe with XDR notification deduplication) and `限 60 帧（省电）` (default on; hardware 2:1 60 fps pacing on 120 Hz ProMotion without halving 60 Hz panels).
+  - **Save management**: open save folder, manual ZIP backup, and Windows `SaveData` import (with pre-import ZIP backup, optional global-only `system.dat` whitelist mode to preserve progress slots, Full-CG `GFLG` flag normalization, and live hot-reload so quit never overwrites freshly imported saves).
+- Trackpad stepping in ADV/Backlog switches automatically to smooth continuous scrolling in CG Gallery tall-image view; CoreAudio stream recovery resumes non-looping voices/SFX at the exact remaining sample offset; `SIGTERM` flushes saves atomically and exits cleanly.
+- The internal resolution goes up to 2560×1440, as in the original.
 
-## Not yet verified
+## Verification status & not yet confirmed live
 
-So far only the title screen and the settings screen have been checked end to end (rendering, text, 60 fps, full screen, code signature). The following have not been confirmed in actual play yet:
+Static auditing (845/845 P/Invoke table closure, 76/76 active Metal shaders) and offscreen Metal A–D end-to-end QA (title, settings, story advance, backlog, streaming voice recovery, CG/music gallery, Sprite Viewer, save/load roundtrip with thumbnails, live Windows save import, graceful `SIGTERM` exit) have all passed. The following still await live foreground playtesting:
 
-- voices (Opus decoding)
-- the OP / ED videos
-- save and load thumbnails
-- 图像高清化 (a4kCNN upscaling) at 2K
-- the Sprite Viewer's file dialogs
-- automatic cursor movement
+- Physical 120 Hz visual pacing, lid sleep/wake, and display/audio device hotplug
+- Live foreground OP / ED video viewing
+- 图像高清化 (a4kCNN upscaling) at 2K in live play
+- Automatic cursor movement
 
 If something breaks, please open an issue and attach `Player.log`.
 
@@ -103,10 +105,9 @@ If you are an agent building this for a player:
 | `native/AokanaMac.cs` | managed bootstrap: registers internal calls, fixes TextMeshPro materials |
 | `native/gen_steam_stub.py` | generates the steam_api stub from the game's Steamworks.NET declarations |
 | `native/build_deps.sh`, `native/build_native.sh` | static dependencies, native parts |
-| `native/aokanashim.c` | early smoke-test stand-in library, not used by the build |
 | `tools/stage_unity_runtime.sh`, `tools/unity_runtime.sha256` | runtime extraction from the editor and its checksums |
 | `tools/install_editor.sh` | stream-installs the editor without Unity Hub |
-| `tools/patch_data.py`, `tools/transplant_shaders.py` | produce the macOS `data.unity3d`: graphics API set to Metal, Metal shaders swapped in by name |
+| `tools/patch_data.py`, `tools/patch_font.py`, `tools/transplant_shaders.py` | produce the macOS `data.unity3d` and font bundle: graphics API set to Metal, Metal shaders swapped in by name |
 | `tools/gen_custom_shaders.py`, `tools/build_smolv_decode.sh`, `tools/unitypackage_extract.py`, `tools/unity/MetalShaderBuild.cs` | shader reconstruction and compilation |
 | `tools/extract_exe_icon.py` | extracts the icon from the game's exe |
 | `tools/qa_run.zsh`, `tools/qa_refresh.zsh` and others | test and analysis scripts (test runs with isolated saves, screenshots, GPU/CPU sampling, Unity file inspection) |

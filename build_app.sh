@@ -4,7 +4,7 @@
 #      METAL_SHADERS (MetalShaders.app from build_shaders.sh; default: the newest one under build/metal_player)
 set -euo pipefail
 P="${0:A:h}"; V="$P/vendor/unity-2021.3.15f1"; B="$P/build"; NB="$B/native"
-GAME="${GAME:-$HOME/Projects/Aokana EXTRA2}"; GD="$GAME/AokanaEXTRA2_Data"
+GAME="${GAME:-$HOME/Projects/Gal/Aokana-EXTRA2/game}"; GD="$GAME/AokanaEXTRA2_Data"
 NAME="苍之彼方的四重奏 EXTRA2"
 OUT="${OUT:-$B/out/$(date +%Y%m%d-%H%M%S)/$NAME.app}"
 [[ -f "$GD/data.unity3d" ]] || { echo "game data not found: $GD (set GAME=/path/to/the game folder)"; exit 1; }
@@ -15,10 +15,16 @@ if [[ -z "${METAL_SHADERS:-}" ]]; then
   METAL_SHADERS="${ms[1]}"
 fi
 echo "Metal shaders: $METAL_SHADERS"
-[[ -f "$NB/libaokana.dylib" ]] || "$P/native/build_native.sh"
+# Always rebuild native & managed port components so edited sources never reuse stale binaries.
+GAME="$GAME" "$P/native/build_native.sh"
 [[ -f "$B/icon/AppIcon.icns" ]] || python3 -I "$P/tools/extract_exe_icon.py" "$GAME/AokanaEXTRA2.exe" "$B/icon/AppIcon.icns"
-[[ -e "$OUT" ]] && { echo "exists, remove first: $OUT"; exit 1; }
-C="$OUT/Contents"; RD="$C/Resources/Data"
+
+# Stage inside a temporary directory on the same volume as $OUT for atomic verification and mv.
+mkdir -p "${OUT:h}"
+STAGE="$(mktemp -d "${OUT:h}/.aokana-stage.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/$NAME.app"
+C="$APP/Contents"; RD="$C/Resources/Data"
 mkdir -p "$C/MacOS" "$C/Frameworks" "$RD/Managed" "$C/Resources/zh-Hans.lproj"
 
 # engine
@@ -38,12 +44,14 @@ s = s.replace('<dllentry dll="__Internal" name="CopyMemory"',
 s = s.replace("</configuration>",
     f'\t<dllmap dll="aokanaproc" target="{lib}"/>\n\t<dllmap dll="i:user32.dll" target="{lib}"/>\n'
     f'\t<dllmap dll="i:comdlg32.dll" target="{lib}"/>\n'
-    '\t<dllmap dll="steam_api" target="@executable_path/../Frameworks/libsteam_api.dylib"/>\n</configuration>')
+    '\t<dllmap dll="steam_api" target="@executable_path/../Frameworks/libsteam_api.dylib"/>\n'
+    '\t<dllmap dll="sdkencryptedappticket" target="@executable_path/../Frameworks/libsteam_api.dylib"/>\n</configuration>')
 open(p, "w", encoding="utf-8").write(s)
 PY
 
-# player data: patched data.unity3d + the game's small runtime files
+# player data: patched data.unity3d + Metal-patched font bundle + the game's small runtime files
 uv run --no-project --quiet --with UnityPy python -I "$P/tools/patch_data.py" "$GD/data.unity3d" "$RD/data.unity3d" "$METAL_SHADERS"
+uv run --no-project --quiet --with UnityPy python -I "$P/tools/patch_font.py" "$GD/font" "$RD/font" "$METAL_SHADERS"
 cp "$GD/sharedassets0.resource" "$GD/boot.config" "$GD/app.info" "$RD/"
 for f in "$GD"/Managed/*.dll; do
   b="${f:t}"
@@ -59,7 +67,8 @@ sa["names"].append("AokanaMac.dll"); sa["types"].append(16)
 json.dump(sa, open(sys.argv[2], "w", encoding="utf-8"), separators=(",", ":"))
 entry = lambda m, t: {"assemblyName": "AokanaMac", "nameSpace": "", "className": "AokanaMacBootstrap",
                       "methodName": m, "loadTypes": t, "isUnityClass": False}
-json.dump({"root": [entry("Init", 4), entry("Start", 0)]}, open(sys.argv[3], "w", encoding="utf-8"), separators=(",", ":"))
+json.dump({"root": [entry("Init", 4), entry("BeforeSceneLoad", 1), entry("Start", 0)]},
+          open(sys.argv[3], "w", encoding="utf-8"), separators=(",", ":"))
 PY
 
 cat > "$C/Info.plist" <<PLIST
@@ -68,6 +77,7 @@ cat > "$C/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+	<key>CFBundleLocalizations</key><array><string>zh_CN</string></array>
 	<key>CFBundleDisplayName</key><string>$NAME</string>
 	<key>CFBundleExecutable</key><string>AokanaEXTRA2</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
@@ -89,9 +99,19 @@ cat > "$C/Info.plist" <<PLIST
 PLIST
 printf 'CFBundleName = "%s";\nCFBundleDisplayName = "%s";\n' "$NAME" "$NAME" > "$C/Resources/zh-Hans.lproj/InfoPlist.strings"
 
-# sign: dylibs first, then the bundle
-xattr -cr "$OUT"
+# sign inside staging dir: strip xattrs, sign dylibs first, sign bundle, verify strictly BEFORE installing
+xattr -cr "$APP"
 codesign --force --sign - "$C/Frameworks/"*.dylib
-codesign --force --deep --sign - "$OUT"
-codesign --verify --deep --strict --verbose=2 "$OUT" 2>&1 | tail -2
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+
+# Roll back any existing target into ~/.Trash, then atomically rename verified bundle into place
+if [[ -e "$OUT" ]]; then
+  mkdir -p "$HOME/.Trash"
+  TRASH_DST="$HOME/.Trash/${OUT:t:r}-$(date +%Y%m%d-%H%M%S).${OUT:e}"
+  mv "$OUT" "$TRASH_DST"
+  echo "moved previous bundle to Trash: $TRASH_DST"
+fi
+mv "$APP" "$OUT"
 du -sh "$OUT" | cat
+shasum -a 256 "$OUT/Contents/MacOS/AokanaEXTRA2"

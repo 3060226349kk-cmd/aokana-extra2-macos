@@ -57,7 +57,7 @@ tools/stage_unity_runtime.sh           # 3. エディターから macOS プレ�
 ```
 
 - 手順 1 は Unity Hub から同じバージョンを入れても構いません。インストール先は同じです。
-- 手順 5 は必要に応じて `native/build_deps.sh`（libopus 1.3.1 などの静的ビルド）と `native/build_native.sh`（ランチャー、`libaokana.dylib`、Steam スタブ、ブートストラップ用アセンブリ）を自動で実行します。
+- 手順 5 はネイティブおよびマネージド部品（`native/build_deps.sh`・`native/build_native.sh`）を再ビルドし、`tools/patch_font.py` でフォントバンドルへ Metal シェーダーを適用した上で、一時ディレクトリ内で厳格な署名検証を行ってからアトミックに配置します（既存の同名アプリは `~/.Trash` へ退避）。
 - できた `.app` を「アプリケーション」か `~/Applications` に移せば完了です。シェーダーのコンパイルが済んだら、エディターと Unity Hub はアンインストールして構いません。手順 5 が使うのは `vendor/` と `build/` の中身だけです。
 - シェーダーをコンパイルし直すときは、`build/shaderproj` を消してから手順 4 を実行してください。
 
@@ -65,20 +65,22 @@ tools/stage_unity_runtime.sh           # 3. エディターから macOS プレ�
 
 ## 起動と設定
 
-- 初回起動時、既定の場所（`~/Projects/Aokana EXTRA2`）にゲームが見つからなければ、ゲームフォルダを選ぶダイアログが出ます。選んだ場所は記憶されます。
-- セーブ・設定・ログ：`~/Library/Application Support/AokanaEXTRA2/`（`SaveData/`、`Logs/Player.log`）。セーブは新規で始まり、Windows 版のセーブは取り込みません。
-- 「显示」（表示）メニュー：フルスクリーンの切り替え（⌃⌘F）、「限 60 帧（省电）」（60 fps 制限）。60 fps 制限は高リフレッシュレートの画面で既定でオンです。
-- 内部解像度の上限は 2560×1440 で、オリジナルと同じです。メニューは簡体字中国語です。
+- 初回起動時、既定の場所（`~/Projects/Gal/Aokana-EXTRA2/game`）にゲームが見つからなければ、ゲームフォルダを選ぶダイアログが出ます。選んだ場所は記憶され、マウント前に全アーカイブの読み取り権限を検証します。
+- セーブ・設定・自動バックアップ・ログ：`~/Library/Application Support/AokanaEXTRA2/`（`SaveData/`、`Backups/`、`Logs/Player.log`）。セーブ書き込みは POSIX アトミック置換（一時ファイル → `fsync` → rename）で行い、破損・途中切断された `.dat` は `Backups/` に隔離します（自動バックアップは最大 20 世代保持）。
+- メニュー（簡体字中国語）：
+  - 「编辑」（編集）：標準のカット・コピー・ペースト・全選択。システムダイアログとゲーム内 `TMP_InputField` の双方で `⌘V` 貼り付けに対応。
+  - 「显示」（表示）：フルスクリーン切り替え（`⌃⌘F`、ノッチ領域を除外・XDR 通知の重複抑止）、「限 60 帧（省电）」（120Hz ProMotion 画面で既定オン、60Hz 画面は 60fps を維持）。
+  - セーブ管理：セーブフォルダを開く、手動 ZIP バックアップ、Windows 版 `SaveData` インポート（事前バックアップ付き、`system.dat` のみのホワイトリスト取り込みによる既存スロット保護、全 CG 用 `GFLG` 補正、プレイ中ホットリロード対応）。
+- トラックパッドは会話・バックログでは段階送り、CG 鑑賞の長尺画像では連続スムーズスクロールに自動切替。音声中断時の残サンプル復帰および `SIGTERM` 時の安全フラッシュ終了にも対応しています。
+- 内部解像度の上限は 2560×1440 で、オリジナルと同じです。
 
-## まだ確認していないこと
+## 検証状況と未確認項目
 
-これまでに一通り確認できたのはタイトル画面と設定画面だけです（画面、文字、60 fps、フルスクリーン、コード署名）。次の項目は実際のプレイではまだ確認していません。
+静的監査（P/Invoke 845/845 閉包・Metal シェーダー 76/76 検証）およびオフスクリーン Metal A–D 一貫検証（タイトル・設定・進行・バックログ・音声復帰・CG/音楽鑑賞・Sprite Viewer・セーブ/ロード往復とサムネイル・Windows セーブホット取り込み・`SIGTERM` 正常終了）は通過済みです。以下は実機フォアグラウンドでの長時間プレイ確認待ちです：
 
-- ボイス（Opus のデコード）
-- OP / ED ムービー
-- セーブ・ロードのサムネイル
-- 2K 解像度での「图像高清化」（a4kCNN による高画質化）
-- Sprite Viewer のファイルダイアログ
+- 実機 120Hz 画面での目視フレーム感、スリープ復帰・外付け機器ホットプラグ
+- OP / ED ムービーのフォアグラウンド視聴
+- 2K 解像度での「图像高清化」（a4kCNN）実プレイ画質
 - カーソルの自動移動
 
 問題があれば `Player.log` を添えて issue を立ててください。
@@ -103,10 +105,9 @@ tools/stage_unity_runtime.sh           # 3. エディターから macOS プレ�
 | `native/AokanaMac.cs` | マネージド側のブートストラップ：内部呼び出しの登録、TextMeshPro マテリアルの修正 |
 | `native/gen_steam_stub.py` | ゲーム内の Steamworks.NET 宣言から steam_api スタブを生成 |
 | `native/build_deps.sh`、`native/build_native.sh` | 静的依存ライブラリ、ネイティブ部品 |
-| `native/aokanashim.c` | 初期のスモークテスト用の代替ライブラリ（ビルドでは使いません） |
 | `tools/stage_unity_runtime.sh`、`tools/unity_runtime.sha256` | エディターからのランタイム抽出と検証 |
 | `tools/install_editor.sh` | Unity Hub を使わずにエディターをストリーミングでインストール |
-| `tools/patch_data.py`、`tools/transplant_shaders.py` | macOS 用 `data.unity3d` の生成：グラフィックス API を Metal に変え、Metal シェーダーを名前で差し替え |
+| `tools/patch_data.py`、`tools/patch_font.py`、`tools/transplant_shaders.py` | macOS 用 `data.unity3d`・フォントバンドルの生成：グラフィックス API を Metal に変え、Metal シェーダーを名前で差し替え |
 | `tools/gen_custom_shaders.py`、`tools/build_smolv_decode.sh`、`tools/unitypackage_extract.py`、`tools/unity/MetalShaderBuild.cs` | シェーダーの復元とコンパイル |
 | `tools/extract_exe_icon.py` | ゲームの exe からアイコンを抽出 |
 | `tools/qa_run.zsh`、`tools/qa_refresh.zsh` など | テスト・解析用スクリプト（セーブを分離した試走、スクリーンショット、GPU/CPU 計測、Unity ファイルの調査） |

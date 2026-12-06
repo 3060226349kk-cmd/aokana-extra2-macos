@@ -8,7 +8,7 @@
 set -euo pipefail
 P="${0:A:h}"; B="$P/build"; SH="$B/shaders"; PROJ="$B/shaderproj"
 U="${UNITY:-/Applications/Unity/Hub/Editor/2021.3.15f1/Unity.app/Contents/MacOS/Unity}"
-GD="${GAME:-$HOME/Projects/Aokana EXTRA2}/AokanaEXTRA2_Data"
+GD="${GAME:-$HOME/Projects/Gal/Aokana-EXTRA2/game}/AokanaEXTRA2_Data"
 [[ -f "$GD/data.unity3d" ]] || { echo "game data not found: $GD (set GAME=/path/to/the game folder)"; exit 1; }
 [[ -x "$U" ]] || { echo "Unity 2021.3.15f1 not found: $U (run tools/install_editor.sh)"; exit 1; }
 command -v spirv-cross >/dev/null || { echo "spirv-cross not found (brew install spirv-cross)"; exit 1; }
@@ -83,8 +83,13 @@ JSON
 # 3. the Metal-only player; transplant_shaders.py later matches its shaders to the game's by name
 OUT="$B/metal_player/$(date +%Y%m%d-%H%M%S)/MetalShaders.app"
 mkdir -p "${OUT:h}"
+unity_rc=0
 "$U" -batchmode -nographics -quit -projectPath "$PROJ" -executeMethod MetalShaderBuild.Build \
-  -shaderList "$SH/names.txt" -out "$OUT" -logFile "$B/logs/metal-build.log" || true
+  -shaderList "$SH/names.txt" -out "$OUT" -logFile "$B/logs/metal-build.log" || unity_rc=$?
 grep -E '\[MetalShaderBuild\]|Shader error|error:' "$B/logs/metal-build.log" | head -40 || true
+if (( unity_rc != 0 )); then
+  echo "Unity shader build failed (exit $unity_rc): see $B/logs/metal-build.log"
+  exit "$unity_rc"
+fi
 [[ -d "$OUT" ]] || { echo "no player built: see $B/logs/metal-build.log"; exit 1; }
 echo "PLAYER: $OUT"

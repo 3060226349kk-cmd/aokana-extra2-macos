@@ -57,7 +57,7 @@ tools/stage_unity_runtime.sh           # 3. 从编辑器复制 macOS 播放器�
 ```
 
 - 第 1 步也可以改用 Unity Hub 安装同一版本，安装位置相同。
-- 第 5 步会按需自动运行 `native/build_deps.sh`（静态编译 libopus 1.3.1 等依赖）和 `native/build_native.sh`（启动器、`libaokana.dylib`、Steam 桩库、引导程序集）。
+- 第 5 步会自动重编译原生与托管组件（`native/build_deps.sh` 静态编译 libopus 1.3.1 等依赖，`native/build_native.sh` 编译启动器、`libaokana.dylib`、Steam 桩库与引导程序集），使用 `tools/patch_font.py` 为字体包注入 Metal 着色器，在临时目录严格验签后原子安装（若目标路径已有旧包，先移入 `~/.Trash` 留作回滚副本）。
 - 把生成的 `.app` 移到「应用程序」或 `~/Applications` 即可。着色器编译完成后，编辑器和 Unity Hub 可以卸载：第 5 步只用到 `vendor/` 和 `build/` 里的东西。
 - 想重新编译着色器时，删掉 `build/shaderproj`，再运行第 4 步。
 
@@ -65,20 +65,22 @@ tools/stage_unity_runtime.sh           # 3. 从编辑器复制 macOS 播放器�
 
 ## 运行
 
-- 首次启动时如果在默认位置（`~/Projects/Aokana EXTRA2`）找不到游戏，会弹出对话框让您选择游戏文件夹，之后会记住这个位置。
-- 存档、设置、日志：`~/Library/Application Support/AokanaEXTRA2/`（`SaveData/`、`Logs/Player.log`）。存档从零开始，不会导入 Windows 版的存档。
-- 「显示」菜单：进入/退出全屏幕（⌃⌘F）；「限 60 帧（省电）」在高刷新率屏幕上默认开启。
+- 首次启动时如果在默认位置（`~/Projects/Gal/Aokana-EXTRA2/game`）找不到游戏，会弹出对话框让您选择游戏文件夹，之后会记住这个位置；挂载前会自动检查全部资源包可读权限，遇权限问题给出修复命令。
+- 存档、设置、自动备份与日志：`~/Library/Application Support/AokanaEXTRA2/`（`SaveData/`、`Backups/`、`Logs/Player.log`）。存档写入统一走 POSIX 原子落盘（临时文件 → `fsync` → 原子重命名），启动与导入前自动生成清单摘要备份（保留最近 20 份），损坏或截断的 `.dat` 存档会自动隔离进 `Backups/` 防止卡死。
+- 菜单栏（简体中文）：
+  - 「编辑」：标准剪切/拷贝/粘贴/全选，同时支持系统弹窗与游戏内 `TMP_InputField`（如存档备注、Sprite Viewer）的 `⌘V` 粘贴。
+  - 「显示」：唯一全屏幕入口（`⌃⌘F`，自动扣除刘海安全区并去重 XDR 通知风暴）；「限 60 帧（省电）」在 120 Hz ProMotion 屏上默认开启（硬件二分频 60 FPS，60 Hz 屏保持 60 FPS 不降半）。
+  - 存档管理：在访达中打开存档文件夹、立即备份全部存档、从 Windows `SaveData` 文件夹导入（支持「仅导入全局进度 `system.dat`」白名单模式避免覆盖进度槽，支持全 CG `GFLG` 标记补全，局内热导入自动刷新内存防退出回写）。
+- 触控板支持：剧情/履历/音乐鉴赏按步长防误跳，CG 鉴赏长图模式自动切换连续平滑滚动；`SIGTERM` / 退出自动原子刷盘；音频中断后自动按剩余样本重建流并同步播放进度。
 - 内部渲染分辨率最高 2560×1440，和原版一样。
 
-## 尚未验证的部分
+## 验证状态与尚未实测项
 
-目前只在标题画面和设置界面完整验证过（画面、文字、60 帧、全屏、代码签名）。下面这些还没有在实际游玩中确认：
+目前已完成静态全表审计（845/845 P/Invoke 100% 闭合、76/76 活跃 Metal 着色器校验）及离屏 Metal A–D 全闭环验证（标题、设置、剧情推进、履历、语音流恢复、CG/音乐鉴赏、Sprite Viewer、存档读写与缩略图、Windows 存档热导入、`SIGTERM` 优雅退出）。以下项仍待前台实机长时间游玩进一步确认：
 
-- 语音（Opus 解码）
-- OP / ED 视频
-- 存档与读档的缩略图
-- 2K 分辨率下的「图像高清化」（a4kCNN）
-- Sprite Viewer 的文件对话框
+- 物理屏 120 Hz 肉眼帧率与真实合盖休眠 / 外设热插拔中断
+- OP / ED 视频前台实际观感
+- 2K 分辨率下的「图像高清化」（a4kCNN）实机画质与负载
 - 光标自动移动
 
 遇到问题请开 issue，并附上 `Player.log`。
@@ -103,10 +105,9 @@ tools/stage_unity_runtime.sh           # 3. 从编辑器复制 macOS 播放器�
 | `native/AokanaMac.cs` | 托管侧引导：注册内部调用、修正 TextMeshPro 材质 |
 | `native/gen_steam_stub.py` | 根据游戏里的 Steamworks.NET 声明生成 steam_api 桩库 |
 | `native/build_deps.sh`、`native/build_native.sh` | 静态依赖库、原生部件 |
-| `native/aokanashim.c` | 早期冒烟测试用的替身库，构建不使用 |
 | `tools/stage_unity_runtime.sh`、`tools/unity_runtime.sha256` | 从编辑器提取运行时并校验 |
 | `tools/install_editor.sh` | 不经 Unity Hub 流式安装编辑器 |
-| `tools/patch_data.py`、`tools/transplant_shaders.py` | 生成 macOS 用的 `data.unity3d`：图形 API 改为 Metal，按名称换入 Metal 着色器 |
+| `tools/patch_data.py`、`tools/patch_font.py`、`tools/transplant_shaders.py` | 生成 macOS 用的 `data.unity3d` 与字体包：图形 API 改为 Metal，按名称换入 Metal 着色器 |
 | `tools/gen_custom_shaders.py`、`tools/build_smolv_decode.sh`、`tools/unitypackage_extract.py`、`tools/unity/MetalShaderBuild.cs` | 着色器还原与编译 |
 | `tools/extract_exe_icon.py` | 从游戏 exe 提取图标 |
 | `tools/qa_run.zsh`、`tools/qa_refresh.zsh` 等 | 测试与分析用的脚本（隔离存档的试运行、截图、GPU/CPU 采样、Unity 文件检查） |
