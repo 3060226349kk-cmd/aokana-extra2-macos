@@ -21,7 +21,7 @@ GAME="$GAME" "$P/native/build_native.sh"
 
 # Stage inside a temporary directory on the same volume as $OUT for atomic verification and mv.
 mkdir -p "${OUT:h}"
-STAGE="$(mktemp -d "${OUT:h}/.aokana-stage.XXXXXX")"
+STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/$NAME.app"
 C="$APP/Contents"; RD="$C/Resources/Data"
@@ -88,7 +88,7 @@ cat > "$C/Info.plist" <<PLIST
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1</string>
 	<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
-	<key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.adventure-games</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSMainNibFile</key><string>MainMenu</string>
@@ -113,5 +113,6 @@ if [[ -e "$OUT" ]]; then
   echo "moved previous bundle to Trash: $TRASH_DST"
 fi
 mv "$APP" "$OUT"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$OUT" >/dev/null 2>&1 || true
 du -sh "$OUT" | cat
 shasum -a 256 "$OUT/Contents/MacOS/AokanaEXTRA2"
